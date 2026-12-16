@@ -20,7 +20,9 @@ export async function generateMusic(mood: string, durationSeconds: number): Prom
   const config = MOOD_CONFIG[mood] ?? MOOD_CONFIG['professional']
 
   try {
-    const client = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY_1!, apiVersion: 'v1alpha' })
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_1
+    if (!apiKey) throw new Error('GEMINI_API_KEY is not configured')
+    const client = new GoogleGenAI({ apiKey, apiVersion: 'v1alpha' })
     const pcmChunks: Buffer[] = []
 
     const session = await client.live.music.connect({

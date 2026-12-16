@@ -166,7 +166,13 @@ function ExpandedAdView({ product, storeDomain, onClose }: {
     setBrollLibraryLoading(false)
   }
 
-  useEffect(() => { refreshBrollLibrary() }, [numericId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let active = true
+    Promise.resolve().then(() => {
+      if (active) void refreshBrollLibrary()
+    })
+    return () => { active = false }
+  }, [numericId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     return () => {
@@ -812,25 +818,34 @@ export default function ProductLibrary() {
 
   const [storeData, setStoreData] = useState<StoreData | null>(null)
 
-  useEffect(() => {
-    const raw = sessionStorage.getItem('sonance_store')
-    if (raw) {
-      try { setStoreData(JSON.parse(raw)) } catch {}
-    }
-  }, [])
-
   const storeName = storeData?.storeName ?? 'demo'
   const displayName = storeName.split('.')[0]
   const baseUrl = storeData?.baseUrl ?? null
   const storefrontToken = storeData?.storefrontToken ?? null
   const hasStorefrontData = !!storefrontToken
 
-  const [products, setProducts] = useState<Product[]>([])
+  const [products, setProducts] = useState<Product[]>(MOCK_PRODUCTS)
   const [search, setSearch] = useState('')
   const [sortKey, setSortKey] = useState('BEST_SELLING')
   const [loading, setLoading] = useState(false)
   const [expandedProduct, setExpandedProduct] = useState<Product | null>(null)
   const [isClosing, setIsClosing] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    Promise.resolve().then(() => {
+      if (!active) return
+      const raw = sessionStorage.getItem('sonance_store')
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as StoreData
+          setStoreData(parsed)
+          if (parsed?.products) setProducts(parsed.products)
+        } catch {}
+      }
+    })
+    return () => { active = false }
+  }, [])
 
   function openExpanded(product: Product) {
     setIsClosing(false)
@@ -844,11 +859,6 @@ export default function ProductLibrary() {
       setIsClosing(false)
     }, 280)
   }
-
-  useEffect(() => {
-    if (storeData?.products) setProducts(storeData.products)
-    else setProducts(MOCK_PRODUCTS)
-  }, [storeData])
 
   const handleSort = async (key: string) => {
     setSortKey(key)

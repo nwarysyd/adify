@@ -1,9 +1,7 @@
 import { execFile } from 'child_process'
 import { promisify } from 'util'
-import * as fs from 'fs'
 import * as path from 'path'
-import { GoogleGenerativeAI } from '@google/generative-ai'
-import { GoogleAIFileManager } from '@google/generative-ai/server'
+import { GoogleGenAI, createPartFromUri, createUserContent } from '@google/genai'
 
 const execFileAsync = promisify(execFile)
 
@@ -49,6 +47,14 @@ const VOICE_LIST = [
   'TxGEqnHWrfWFTfGW9XjX — Josh (deep, narrative male)',
 ].join('\n')
 
+function getGeminiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_1
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is not configured')
+  }
+  return new GoogleGenAI({ apiKey })
+}
+
 export async function compressVideo(inputPath: string): Promise<string> {
   const tmpDir = path.dirname(inputPath)
   const outputPath = path.join(tmpDir, 'compressed.mp4')
@@ -64,21 +70,23 @@ export async function compressVideo(inputPath: string): Promise<string> {
 }
 
 async function uploadAndWaitForActive(filePath: string): Promise<string> {
-  const fileManager = new GoogleAIFileManager(process.env.GEMINI_API_KEY_1!)
+  const ai = getGeminiClient()
   const mimeType = 'video/mp4'
 
-  const uploadResult = await fileManager.uploadFile(filePath, {
-    mimeType,
-    displayName: path.basename(filePath),
+  let file = await ai.files.upload({
+    file: filePath,
+    config: {
+      mimeType,
+      displayName: path.basename(filePath),
+    },
   })
 
-  let file = await fileManager.getFile(uploadResult.file.name)
   while (file.state === 'PROCESSING') {
     await new Promise(r => setTimeout(r, 2000))
-    file = await fileManager.getFile(uploadResult.file.name)
+    file = await ai.files.get({ name: file.name! })
   }
 
-  if (file.state !== 'ACTIVE') {
+  if (file.state !== 'ACTIVE' || !file.uri) {
     throw new Error(`Gemini file upload failed with state: ${file.state}`)
   }
 
@@ -194,21 +202,21 @@ export async function analyzeVideoForNarratedAd(
   duration: number,
 ): Promise<NarratedAnalysis> {
   const fileUris = await Promise.all(videoPaths.map(p => uploadAndWaitForActive(p)))
-
-  const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY_1!)
-  const model = genAI.getGenerativeModel({
-    model: 'gemini-2.0-flash',
-    generationConfig: { responseMimeType: 'application/json' },
-  })
-
+  const ai = getGeminiClient()
   const prompt = buildNarratedPrompt(product, audioAnalyses, duration)
 
-  const result = await model.generateContent([
-    ...fileUris.map(fileUri => ({ fileData: { mimeType: 'video/mp4' as const, fileUri } })),
-    { text: prompt },
-  ])
+  const response = await ai.models.generateContent({
+    model: 'gemini-2.0-flash',
+    contents: createUserContent([
+      ...fileUris.map(fileUri => createPartFromUri(fileUri, 'video/mp4')),
+      prompt,
+    ]),
+    config: {
+      responseMimeType: 'application/json',
+    },
+  })
 
-  const raw = result.response.text()
+  const raw = response.text ?? '{}'
   const parsed = JSON.parse(raw)
 
   return {
@@ -225,21 +233,21 @@ export async function analyzeVideoForMusicAd(
   duration: number,
 ): Promise<MusicAnalysis> {
   const fileUris = await Promise.all(videoPaths.map(p => uploadAndWaitForActive(p)))
-
-  const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY_1!)
-  const model = genAI.getGenerativeModel({
-    model: 'gemini-2.0-flash',
-    generationConfig: { responseMimeType: 'application/json' },
-  })
-
+  const ai = getGeminiClient()
   const prompt = buildMusicPrompt(product, audioAnalyses, duration)
 
-  const result = await model.generateContent([
-    ...fileUris.map(fileUri => ({ fileData: { mimeType: 'video/mp4' as const, fileUri } })),
-    { text: prompt },
-  ])
+  const response = await ai.models.generateContent({
+    model: 'gemini-2.0-flash',
+    contents: createUserContent([
+      ...fileUris.map(fileUri => createPartFromUri(fileUri, 'video/mp4')),
+      prompt,
+    ]),
+    config: {
+      responseMimeType: 'application/json',
+    },
+  })
 
-  const raw = result.response.text()
+  const raw = response.text ?? '{}'
   const parsed = JSON.parse(raw)
 
   return {

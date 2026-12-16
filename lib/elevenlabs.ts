@@ -33,7 +33,10 @@ async function measureDurationMs(filePath: string, fallbackBytes: number): Promi
 }
 
 export async function generateSpeech(sentences: string[], voiceId: string, speeds?: number[]): Promise<SpeechResult> {
-  const apiKey = process.env.ELEVENLABS_API_KEY_1!
+  const apiKey = process.env.ELEVENLABS_API_KEY_1 || process.env.ELEVENLABS_API_KEY_2
+  if (!apiKey) {
+    throw new Error('ELEVENLABS_API_KEY_1 is not configured')
+  }
   const timestamp = Date.now()
 
   // Send all sentences in parallel
